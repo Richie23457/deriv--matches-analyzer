@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Deriv Pro Matches Analyzer</title>
+<style>
+  :root{--bg:#071023;--card:#0b1726;--muted:#9fb0d9;--accent:#06b6d4;--danger:#ff6b6b}
+  body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:linear-gradient(180deg,#041028,#071022);color:#e6eef8;padding:18px}
+  .wrap{max-width:1100px;margin:10px auto}
+  .card{background:var(--card);border:1px solid rgba(255,255,255,0.03);padding:14px;border-radius:12px;box-shadow:0 6px 30px rgba(2,6,23,0.6);}
+  h1{margin:0 0 12px;font-size:20px}
+  label{font-size:13px;color:var(--muted)}
+  input,select,button{font-size:14px;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:#08101a;color:#e6eef8}
+  .row{display:flex;gap:8px;align-items:center;margin:10px 0}
+  .cols{display:grid;grid-template-columns:1fr 380px;gap:12px}
+  .digit-bars{display:flex;gap:6px;align-items:flex-end;height:160px;padding:10px;background:linear-gradient(180deg,#051226,#04121b);border-radius:8px}
+  .bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:4px;border-radius:6px}
+  .bar-inner{width:100%;border-radius:6px 6px 0 0;background:linear-gradient(180deg,#2dd4bf,#06b6d4);text-align:center;color:#001;padding-top:6px;font-weight:700}
+  .ticks{max-height:300px;overflow:auto;background:#06101a;padding:8px;border-radius:8px;margin-top:8px}
+  .tick{display:flex;justify-content:space-between;padding:6px;border-bottom:1px solid rgba(255,255,255,0.02)}
+  .small{font-size:12px;color:var(--muted)}
+  .tag{display:inline-block;padding:4px 8px;border-radius:999px;background:#052634;color:#9ff6ea;margin:4px 4px 0 0;font-weight:600}
+  .danger{background:#2b0710;color:#ffb4b4}
+  .controls{display:flex;gap:8px;align-items:center}
+  .signal{padding:10px;border-radius:10px;background:linear-gradient(90deg,#052634,#063b2d);margin-top:8px;color:#ccefe9;font-weight:700}
+  .footer{font-size:12px;color:var(--muted);margin-top:12px}
+  .grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+  .pill{display:inline-block;padding:6px 10px;border-radius:999px;background:#071f2a;color:#9ff6ea;margin-right:6px;font-weight:700}
+  a.link{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Deriv Pro Matches Analyzer — Live & Mock</h1>
+    <div class="small">Supports last-digit Matches analysis, simple rise/fall hints, Markov transitions, and quick signals. No auto-trading. Use App ID for live ticks or Demo mode.</div>
+
+    <div class="row" style="margin-top:12px">
+      <div style="flex:1">
+        <label>Deriv App ID (leave blank to use demo 1089)</label>
+        <input id="appId" placeholder="1089 (demo) or your app_id" style="width:100%" />
+      </div>
+      <div style="width:220px">
+        <label>Symbol</label>
+        <select id="symbol" style="width:100%">
+          <option>R_10</option><option>R_25</option><option>R_50</option><option>R_100</option>
+        </select>
+      </div>
+      <div style="width:140px">
+        <label>Window</label>
+        <input id="window" type="number" value="300" min="50" max="5000" style="width:100%" />
+      </div>
+    </div>
+
+    <div class="row controls">
+      <button id="startLive">Start Live</button>
+      <button id="stopLive">Stop</button>
+      <label style="display:flex;align-items:center;gap:8px;margin-left:8px"><input type="checkbox" id="mockToggle"/> <span class="small">Use Mock (offline testing)</span></label>
+      <div style="margin-left:auto" class="small">Connected: <span id="status">no</span></div>
+    </div>
+
+    <div class="cols" style="margin-top:12px">
+      <div>
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+          <div class="small">Digit Frequency (last window)</div>
+          <div class="small">Top: <span id="topDigit">—</span> &nbsp; Under: <span id="underDigit">—</span></div>
+        </div>
+        <div class="digit-bars" id="digitBars"></div>
+
+        <div style="margin-top:12px" class="small">Signals</div>
+        <div id="signals" class="signal">No data yet.</div>
+
+        <div class="grid2">
+          <div class="card" style="padding:10px">
+            <div class="small">Markov (P(next|current))</div>
+            <pre id="markov" class="small" style="white-space:pre-wrap"></pre>
+          </div>
+          <div class="card" style="padding:10px">
+            <div class="small">Entropy</div>
+            <div id="entropy" class="small">—</div>
+            <div style="margin-top:8px" class="small">Autocorr (lag1)</div>
+            <div id="autocorr" class="small">—</div>
+          </div>
+        </div>
+
+      </div>
+
+      <div>
+        <div class="small">Last ticks (newest first)</div>
+        <div class="ticks" id="ticksList"></div>
+
+        <div style="margin-top:8px" class="small">Underrepresented digits (&lt;8%)</div>
+        <div id="underDigits" style="margin-top:6px"></div>
+
+        <div style="margin-top:10px" class="small">Debug / Info</div>
+        <div id="debug" style="margin-top:6px" class="small"></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div>How to get an App ID: go to <a class="link" href="https://app.deriv.com/account/api-token" target="_blank">Deriv API token</a> and create one (do not share it). Use 1089 for demo. This tool analyzes ticks and suggests candidates — it does not guarantee wins.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  let ws=null;
+  let ticks=[]; // oldest -> newest
+  let counts=Array(10).fill(0);
+  let windowSize=300;
+  let connected=false;
+  let mockInterval=null;
+  let markov=Array.from({length:10},()=>Array(10).fill(0));
+
+  const statusEl=document.getElementById('status');
+  const digitBarsEl=document.getElementById('digitBars');
+  const ticksListEl=document.getElementById('ticksList');
+  const underEl=document.getElementById('underDigits');
+  const debugEl=document.getElementById('debug');
+  const topDigitEl=document.getElementById('topDigit');
+  const underDigitEl=document.getElementById('underDigit');
+  const signalsEl=document.getElementById('signals');
+  const markovEl=document.getElementById('markov');
+  const entropyEl=document.getElementById('entropy');
+  const autocorrEl=document.getElementById('autocorr');
+
+  function render(){
+    const total=Math.max(1,ticks.length);
+    digitBarsEl.innerHTML='';
+    for(let d=0;d<10;d++){
+      const pct=counts[d]/total*100;
+      const bar=document.createElement('div'); bar.className='bar';
+      const inner=document.createElement('div'); inner.className='bar-inner';
+      inner.style.height=Math.max(8,pct*1.3)+'px'; inner.textContent=d+' '+pct.toFixed(1)+'%';
+      bar.appendChild(inner); digitBarsEl.appendChild(bar);
+    }
+    // last ticks
+    ticksListEl.innerHTML='';
+    for(let i=ticks.length-1;i>=0;i--){
+      const el=document.createElement('div'); el.className='tick';
+      el.innerHTML='<div style="font-weight:700">'+ticks[i]+'</div><div class="small">'+new Date().toLocaleTimeString()+'</div>';
+      ticksListEl.appendChild(el);
+    }
+    // under
+    underEl.innerHTML=''; let underList=[];
+    for(let d=0;d<10;d++){const pct=counts[d]/total*100; if(pct<8){underList.push({d,pct}); const t=document.createElement('span'); t.className='tag danger'; t.textContent=d+' ('+pct.toFixed(1)+'%)'; underEl.appendChild(t);}}
+    topDigitEl.textContent = counts.indexOf(Math.max(...counts));
+    underDigitEl.textContent = underList.map(x=>x.d).join(', ') || '—';
+    // markov text
+    const rows = markov.map((row,i)=> i+': '+ row.join(', '));
+    markovEl.textContent = rows.join('\n');
+    // entropy & autocorr
+    const ent = entropy(counts); entropyEl.textContent = ent.toFixed(3);
+    autocorrEl.textContent = autocorr(ticks).toFixed(3);
+    // signals
+    signalsEl.textContent = computeSignal();
+    statusEl.textContent = connected ? 'yes' : 'no';
+    debugEl.textContent = 'ticks: '+ticks.length+' | window: '+windowSize;
+  }
+
+  function entropy(countsArr){
+    const total = countsArr.reduce((a,b)=>a+b,0) || 1;
+    let ent=0;
+    for(let i=0;i<countsArr.length;i++){
+      const p=countsArr[i]/total;
+      if(p>0) ent -= p*Math.log2(p);
+    }
+    return ent;
+  }
+
+  function autocorr(arr){
+    if(arr.length<2) return 0;
+    const mean = arr.reduce((a,b)=>a+b,0)/arr.length;
+    let num=0, den=0;
+    for(let i=0;i<arr.length-1;i++){ num += (arr[i]-mean)*(arr[i+1]-mean); den += (arr[i]-mean)*(arr[i]-mean); }
+    if(den===0) return 0; return num/den;
+  }
+
+  function pushDigit(d){
+    windowSize = Number(document.getElementById('window').value) || 300;
+    if(ticks.length >= windowSize){
+      const removed = ticks.shift(); counts[removed]--; 
+    }
+    if(ticks.length>0){
+      const prev = ticks[ticks.length-1];
+      markov[prev][d] = (markov[prev][d] || 0) + 1;
+    }
+    ticks.push(d); counts[d]++;
+    render();
+  }
+
+  function computeSignal(){
+    // Simple decision logic:
+    // - if a digit is underrepresented (<8%) and hasn't appeared in last 8 ticks -> recommend it
+    // - else if a digit has been in a short streak 3+ times -> suggest avoid or differ
+    if(ticks.length===0) return 'No data yet.';
+    const total = Math.max(1,ticks.length);
+    const under = [];
+    for(let d=0;d<10;d++){ const pct = counts[d]/total*100; if(pct < 8) under.push({d,pct}); }
+    const recent = ticks.slice(-8);
+    const candidates = under.filter(u => !recent.includes(u.d)).map(u=>u.d);
+    if(candidates.length>0) return 'Suggested underrepresented digits: '+candidates.join(', ');
+    // detect streaks
+    const last = ticks.slice(-5);
+    for(let d=0;d<10;d++){
+      if(last.length>=3 && last.slice(-3).every(x=>x===d)) return 'Streak detected for '+d+' — consider avoiding it or wait.';
+    }
+    return 'No clear signal — market looks balanced.';
+  }
+
+  // Mock generator
+  function startMock(){
+    stopMock();
+    mockInterval = setInterval(()=>{
+      let r=Math.random(), d;
+      if(r<0.08) d=3; else if(r<0.15) d=7; else d=Math.floor(Math.random()*10);
+      pushDigit(d);
+    }, 120);
+  }
+  function stopMock(){ if(mockInterval){ clearInterval(mockInterval); mockInterval=null; } }
+
+  // Live WebSocket
+  function startLive(){
+    stopLive();
+    const appIdInput = document.getElementById('appId').value.trim();
+    const symbol = document.getElementById('symbol').value.trim() || 'R_10';
+    const app_id = appIdInput || '1089';
+    const url = 'wss://ws.binaryws.com/websockets/v3?app_id=' + encodeURIComponent(app_id);
+    try{
+      ws = new WebSocket(url);
+    }catch(e){
+      debugEl.textContent = 'WebSocket open error: '+e;
+      return;
+    }
+    ws.onopen = ()=>{
+      connected = true; statusEl.textContent='yes'; debugEl.textContent='Connected; subscribing to '+symbol;
+      ws.send(JSON.stringify({ticks: symbol}));
+    };
+    ws.onmessage = (ev)=>{
+      try{
+        const msg = JSON.parse(ev.data);
+        if(msg.error) { debugEl.textContent = 'Deriv error: '+JSON.stringify(msg.error); return; }
+        if(msg.msg_type === 'tick' && msg.tick && msg.tick.quote !== undefined){
+          const q = String(msg.tick.quote);
+          let last=null;
+          for(let i=q.length-1;i>=0;i--){ const ch=q[i]; if(ch>='0' && ch<='9'){ last=Number(ch); break; } }
+          if(last !== null) pushDigit(last);
+        }
+      }catch(e){ console.error(e); }
+    };
+    ws.onerror = (e)=>{ debugEl.textContent = 'WebSocket error.'; };
+    ws.onclose = ()=>{ connected=false; statusEl.textContent='no'; debugEl.textContent='Disconnected.'; };
+    // fallback: if no live after 3s, start mock only if user enabled mock checkbox
+    setTimeout(()=>{ if(!connected && document.getElementById('mockToggle').checked){ startMock(); debugEl.textContent='No live—mock started.' } }, 3000);
+  }
+
+  function stopLive(){
+    if(ws){ try{ ws.close(); }catch(e){} ws=null; }
+    connected=false; statusEl.textContent='no'; debugEl.textContent='Live stopped.';
+  }
+
+  // UI wiring
+  document.getElementById('startLive').addEventListener('click', ()=>{
+    if(document.getElementById('mockToggle').checked){ startMock(); } else { startLive(); }
+  });
+  document.getElementById('stopLive').addEventListener('click', ()=>{ stopLive(); stopMock(); });
+  document.getElementById('mockToggle').addEventListener('change', (e)=>{
+    if(e.target.checked) startMock(); else stopMock();
+  });
+
+  // initial render
+  render();
+  console.log('Pro Matches Analyzer loaded. Use demo app_id 1089 or create your own from Deriv. No guaranteed profits.');
+})();
+</script>
+</body>
+</html>
